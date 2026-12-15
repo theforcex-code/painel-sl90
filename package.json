@@ -1,0 +1,6 @@
+{
+  "name": "painel-sl90-web",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test tests/protocol.test.mjs tests/link.test.mjs" }
+}

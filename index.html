@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0e1116">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>SL90 · Painel de controle</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./panel.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main class="plate">
+    <header class="plate-head">
+      <h1 class="model">
+        <span class="model-name">SL90</span>
+        <span class="model-sub">painel de controle · bluetooth</span>
+      </h1>
+      <div class="link">
+        <span class="led" id="linkLed" aria-hidden="true"></span>
+        <span class="link-text" id="linkText" role="status">Sem conexão com a luz</span>
+        <button type="button" class="ghost" id="connect">Conectar</button>
+      </div>
+    </header>
+
+    <section class="stage" aria-labelledby="stageTitle">
+      <h2 id="stageTitle" class="sr-only">Estado da luz</h2>
+      <div class="lamp" id="lamp" aria-hidden="true">
+        <div class="lamp-glow"></div>
+        <div class="lamp-face"></div>
+      </div>
+      <div class="readout" id="readout">
+        <span class="readout-mode" id="roMode">Branco</span>
+        <output class="readout-main" id="roMain">5600K</output>
+        <output class="readout-level" id="roLevel">30%</output>
+      </div>
+      <button type="button" class="power" id="power" aria-pressed="false">
+        <span class="power-ring" aria-hidden="true"></span>
+        <span class="power-label" id="powerLabel">Ligar</span>
+      </button>
+    </section>
+
+    <section class="deck" aria-labelledby="deckTitle">
+      <h2 id="deckTitle" class="sr-only">Controles</h2>
+
+      <label class="fader fader--level">
+        <span class="fader-name">Brilho</span>
+        <input type="range" id="brightness" min="0" max="100" step="1" value="30">
+        <output class="fader-value" id="brightnessOut" for="brightness">30%</output>
+      </label>
+
+      <div class="modes" role="tablist" aria-label="Modo da luz">
+        <button type="button" role="tab" id="tab-cct" data-mode="cct" aria-controls="panel-cct" aria-selected="true">Branco</button>
+        <button type="button" role="tab" id="tab-hsi" data-mode="hsi" aria-controls="panel-hsi" aria-selected="false" tabindex="-1">Cor</button>
+        <button type="button" role="tab" id="tab-scene" data-mode="scene" aria-controls="panel-scene" aria-selected="false" tabindex="-1">Efeitos</button>
+      </div>
+
+      <div class="panel" role="tabpanel" id="panel-cct" aria-labelledby="tab-cct">
+        <label class="fader fader--kelvin">
+          <span class="fader-name">Temperatura</span>
+          <input type="range" id="kelvin" min="2500" max="10000" step="100" value="5600">
+          <output class="fader-value" id="kelvinOut" for="kelvin">5600K</output>
+        </label>
+        <div class="chips" aria-label="Temperaturas prontas">
+          <button type="button" class="chip" data-kelvin="2700">Vela <small>2700K</small></button>
+          <button type="button" class="chip" data-kelvin="3200">Tungstênio <small>3200K</small></button>
+          <button type="button" class="chip" data-kelvin="4300">Neutro <small>4300K</small></button>
+          <button type="button" class="chip" data-kelvin="5600">Luz do dia <small>5600K</small></button>
+          <button type="button" class="chip" data-kelvin="6500">Nublado <small>6500K</small></button>
+          <button type="button" class="chip" data-kelvin="8000">Sombra <small>8000K</small></button>
+        </div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="panel-hsi" aria-labelledby="tab-hsi" hidden>
+        <label class="fader fader--hue">
+          <span class="fader-name">Matiz</span>
+          <input type="range" id="hue" min="0" max="360" step="1" value="0">
+          <output class="fader-value" id="hueOut" for="hue">0°</output>
+        </label>
+        <label class="fader fader--sat">
+          <span class="fader-name">Saturação</span>
+          <input type="range" id="sat" min="0" max="100" step="1" value="100">
+          <output class="fader-value" id="satOut" for="sat">100%</output>
+        </label>
+        <div class="swatches" aria-label="Cores prontas">
+          <button type="button" class="swatch" data-hue="0" aria-label="Vermelho"></button>
+          <button type="button" class="swatch" data-hue="28" aria-label="Laranja"></button>
+          <button type="button" class="swatch" data-hue="55" aria-label="Amarelo"></button>
+          <button type="button" class="swatch" data-hue="120" aria-label="Verde"></button>
+          <button type="button" class="swatch" data-hue="180" aria-label="Ciano"></button>
+          <button type="button" class="swatch" data-hue="230" aria-label="Azul"></button>
+          <button type="button" class="swatch" data-hue="275" aria-label="Roxo"></button>
+          <button type="button" class="swatch" data-hue="320" aria-label="Rosa"></button>
+        </div>
+      </div>
+
+      <div class="panel" role="tabpanel" id="panel-scene" aria-labelledby="tab-scene" hidden>
+        <div class="scenes" id="scenes" aria-label="Efeitos"></div>
+        <label class="fader fader--speed">
+          <span class="fader-name">Velocidade</span>
+          <input type="range" id="speed" min="1" max="10" step="1" value="5">
+          <output class="fader-value" id="speedOut" for="speed">5</output>
+        </label>
+        <p class="note">Os efeitos usam a temperatura e a cor escolhidas nas outras abas.</p>
+      </div>
+    </section>
+
+    <footer class="plate-foot">
+      <label class="protocol">
+        <span class="fader-name">Protocolo</span>
+        <select id="variant">
+          <option value="infinity">Infinity</option>
+          <option value="hybrid">Híbrido</option>
+          <option value="legacy">Clássico</option>
+        </select>
+      </label>
+      <p class="note">Se a cor e o brilho não responderem, troque o protocolo: o painel reenvia o ajuste atual na hora.</p>
+      <label class="protocol">
+        <span class="fader-name">Endereço</span>
+        <input type="text" id="mac" autocomplete="off" autocapitalize="characters" spellcheck="false"
+               maxlength="17" placeholder="D4:BA:71:00:00:00" aria-describedby="macNote">
+      </label>
+      <p class="note" id="macNote">Endereço Bluetooth da luz. Só o protocolo Infinity precisa dele; fica salvo neste aparelho.</p>
+      <p class="status" id="status" role="alert"></p>
+    </footer>
+  </main>
+</body>
+</html>
