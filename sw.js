@@ -1,12 +1,17 @@
 /* Guarda o painel no aparelho para ele abrir sem internet. */
-const CACHE = "sl90-painel-v1";
+const CACHE = "sl90-painel-v2";
 const NETWORK_TIMEOUT_MS = 3000;
 const SHELL = [
   "./",
   "./index.html",
   "./panel.css",
   "./app.js",
+  "./awake.js",
   "./ble.js",
+  "./keeper.js",
+  "./midi.js",
+  "./mixer.js",
+  "./nearby.js",
   "./protocol.js",
   "./saved.js",
   "./state.js",

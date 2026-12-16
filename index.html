@@ -21,11 +21,19 @@
         <span class="model-name">SL90</span>
         <span class="model-sub">painel de controle · bluetooth</span>
       </h1>
-      <div class="link">
-        <span class="led" id="linkLed" aria-hidden="true"></span>
-        <span class="link-text" id="linkText" role="status">Sem conexão com a luz</span>
-        <button type="button" class="ghost" id="connect">Conectar</button>
+      <div class="links">
+        <div class="link">
+          <span class="led" id="linkLed" aria-hidden="true"></span>
+          <span class="link-text" id="linkText" role="status">Sem conexão com a luz</span>
+          <button type="button" class="ghost" id="connect">Conectar</button>
+        </div>
+        <div class="link">
+          <span class="led" id="mixerLed" data-state="idle" aria-hidden="true"></span>
+          <span class="link-text" id="mixerText" role="status">Sem mixer</span>
+          <button type="button" class="ghost" id="mixerConnect">Conectar mixer</button>
+        </div>
       </div>
+      <p class="status" id="status" role="alert"></p>
     </header>
 
     <section class="stage" aria-labelledby="stageTitle">
@@ -126,7 +134,7 @@
                maxlength="17" placeholder="D4:BA:71:00:00:00" aria-describedby="macNote">
       </label>
       <p class="note" id="macNote">Endereço Bluetooth da luz. Só o protocolo Infinity precisa dele; fica salvo neste aparelho.</p>
-      <p class="status" id="status" role="alert"></p>
+      <p class="note note--wide">No mixer MIDI: fader 1 brilho, 2 temperatura, 3 matiz, 4 saturação, 5 velocidade. Play liga a luz e Stop desliga.</p>
     </footer>
   </main>
 </body>

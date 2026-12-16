@@ -1,10 +1,14 @@
 /** Ligação com a luz pelo Web Bluetooth do navegador. */
+import { connectGatt, findKnown, markNearby } from "./nearby.js";
 import { parsePowerReply, powerQueryPacket } from "./protocol.js";
 
 export const SERVICE_UUID = "69400001-b5a3-f393-e0a9-e50e24dcca99";
 const WRITE_UUID = "69400002-b5a3-f393-e0a9-e50e24dcca99";
 const NOTIFY_UUID = "69400003-b5a3-f393-e0a9-e50e24dcca99";
 const NAME_PREFIXES = Object.freeze(["NW-", "NEEWER"]);
+
+export const isLightName = (name) => NAME_PREFIXES.some((prefix) => name.startsWith(prefix));
+
 const PACKET_GAP_MS = 60;
 const REPLY_TIMEOUT_MS = 1500;
 
@@ -70,10 +74,16 @@ export function createLink({ bluetooth, onChange = () => {}, sleep = wait, reply
   function forget() {
     if (device === null) return;
     device.removeEventListener("gattserverdisconnected", handleDisconnect);
-    if (device.gatt.connected) device.gatt.disconnect();
+    device.gatt.disconnect(); // também cancela uma conexão ainda em curso
     listenTo(null);
     device = null;
     writer = null;
+  }
+
+  function adopt(next) {
+    if (next !== device) forget();
+    device = next;
+    device.addEventListener("gattserverdisconnected", handleDisconnect);
   }
 
   /** Abre a lista de aparelhos do navegador. Precisa vir de um toque do usuário. */
@@ -89,23 +99,27 @@ export function createLink({ bluetooth, onChange = () => {}, sleep = wait, reply
       const cancelled = cause instanceof Error && cause.name === "NotFoundError";
       throw new LightError(cancelled ? "Nenhuma luz foi escolhida." : "O navegador não liberou o Bluetooth.", { cause });
     }
-    if (picked !== device) forget();
-    device = picked;
-    device.addEventListener("gattserverdisconnected", handleDisconnect);
+    adopt(picked);
+    markNearby(picked);
   }
 
+  const isOpen = () => writer !== null && device !== null && device.gatt.connected;
+
   async function open() {
-    if (device === null) throw new LightError(CHOOSE_HINT);
+    const target = device; // pode ser trocado ou solto enquanto a conexão não termina
+    if (target === null) throw new LightError(CHOOSE_HINT);
     try {
-      const server = await device.gatt.connect();
+      const server = await connectGatt(target);
       const service = await server.getPrimaryService(SERVICE_UUID);
       const replies = await service.getCharacteristic(NOTIFY_UUID);
       await replies.startNotifications();
+      const nextWriter = await service.getCharacteristic(WRITE_UUID);
+      if (device !== target) throw new Error("A luz foi trocada ou solta durante a conexão.");
       listenTo(replies);
-      writer = await service.getCharacteristic(WRITE_UUID);
+      writer = nextWriter;
     } catch (cause) {
-      writer = null;
-      if (device.gatt.connected) device.gatt.disconnect();
+      if (device === target) writer = null;
+      if (target.gatt.connected) target.gatt.disconnect();
       throw new LightError(CONNECT_HINT, { cause });
     }
     onChange();
@@ -151,7 +165,7 @@ export function createLink({ bluetooth, onChange = () => {}, sleep = wait, reply
 
   return Object.freeze({
     get connected() {
-      return writer !== null && device !== null && device.gatt.connected;
+      return isOpen();
     },
     /** Há uma luz escolhida, mesmo que a conexão tenha caído. */
     get chosen() {
@@ -161,7 +175,14 @@ export function createLink({ bluetooth, onChange = () => {}, sleep = wait, reply
       return device?.name ?? "";
     },
     choose,
-    connect: () => serialized(open),
+    connect: () => serialized(async () => (isOpen() ? undefined : open())),
+    /** Retoma a luz liberada em outra abertura; false se não houver. */
+    async restore() {
+      const known = await findKnown(bluetooth, isLightName);
+      if (known === null || device !== null) return false; // a escolha do usuário vale mais
+      adopt(known);
+      return true;
+    },
     /** @param {Uint8Array[]} packets */
     send: (packets) => serialized(() => deliver(packets)),
     /** true/false, ou null se a luz não responder a tempo. */
@@ -172,11 +193,13 @@ export function createLink({ bluetooth, onChange = () => {}, sleep = wait, reply
         await deliver([powerQueryPacket()]);
         return reply;
       }),
-    /** Solta a luz para outro aparelho poder conectar; espera o envio em curso. */
-    close: () =>
-      serialized(async () => {
+    /** Solta a luz para outro aparelho poder conectar; conectada, espera o envio em curso. */
+    async close() {
+      const release = async () => {
         forget();
         onChange();
-      }),
+      };
+      await (isOpen() ? serialized(release) : release());
+    },
   });
 }

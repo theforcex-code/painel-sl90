@@ -160,6 +160,7 @@ test("fechar espera o envio em curso terminar", async () => {
   const light = fakeLight();
   const link = createLink({ bluetooth: light.bluetooth, sleep: () => new Promise((done) => setTimeout(done, 5)) });
   await link.choose();
+  await link.connect();
   const sending = link.send([powerPacket(false), powerPacket(true)]);
   const closing = link.close();
   await Promise.all([sending, closing]);

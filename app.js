@@ -1,10 +1,16 @@
 /** Tela do painel: liga os controles ao estado e à luz. */
+import { createAwake } from "./awake.js";
 import { CHOOSE_HINT, LightError, UNSUPPORTED_HINT, createLink } from "./ble.js";
+import { createKeeper } from "./keeper.js";
+import { toAction } from "./midi.js";
+import { createMixer } from "./mixer.js";
 import { ProtocolError, SCENE_LIST, checkVariant, normalizeMac, parseMac, powerPacket } from "./protocol.js";
 import { pickUi, restore, serialize } from "./saved.js";
 import { DEFAULT_STATE, nextState, packetsFor } from "./state.js";
 
 const STORE_KEY = "sl90-painel-v1";
+const PERSIST_DELAY_MS = 300;
+const HELD_HINT = "A luz está fora do ar. O ajuste segue assim que ela voltar.";
 const MODE_LABELS = { cct: "Branco", hsi: "Cor", scene: "Efeito" };
 const SLIDER_UNITS = { brightness: "%", kelvin: "K", hue: "°", sat: "%", speed: "" };
 
@@ -22,8 +28,19 @@ let lightKnown = false; // false até um envio dar certo: a luz pode estar em ou
 let sending = false;
 let pending = false;
 let busyActions = 0;
+let held = false; // há um ajuste esperando a luz voltar
+let renderQueued = false;
+let persistTimer = null;
 
 const link = createLink({ bluetooth: navigator.bluetooth, onChange: handleLinkChange });
+const mixer = createMixer({ bluetooth: navigator.bluetooth, onMessage: handleMidi, onChange: handleMixerChange });
+const linkKeeper = createKeeper({ target: link, reconnect: reachLight });
+const mixerKeeper = createKeeper({ target: mixer, reconnect: mixer.connect });
+// Com a tela apagada a página para e o mixer deixa de responder.
+const awake = createAwake({
+  wakeLock: navigator.wakeLock,
+  isNeeded: () => mixer.connected && document.visibilityState === "visible",
+});
 
 function readStore() {
   try {
@@ -33,7 +50,14 @@ function readStore() {
   }
 }
 
+/** Um fader em movimento muda dezenas de vezes por segundo: salva só quando ele assenta. */
+function persistSoon() {
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(persist, PERSIST_DELAY_MS);
+}
+
 function persist() {
+  clearTimeout(persistTimer);
   try {
     localStorage.setItem(STORE_KEY, serialize(settings, ui));
   } catch {
@@ -72,15 +96,45 @@ function handleLinkChange() {
     sent = Object.freeze({ ...sent, power: null });
     lightKnown = false;
   }
+  if (!link.chosen) held = false;
+  linkKeeper.check();
   render();
 }
 
+function handleMixerChange() {
+  mixerKeeper.check();
+  awake.update();
+  render();
+}
+
+function handleMidi(message) {
+  const action = toAction(message);
+  if (action === null) return;
+  if (action.type === "patch") change(action.patch);
+  else if (!$("power").disabled) runAction($("power"), () => setPower(action.on));
+}
+
+/** O que o botão de um aparelho faz agora. */
+function linkVerb(target) {
+  if (target.connected) return "Desconectar";
+  return target.chosen ? "Parar de tentar" : "Conectar";
+}
+
+function renderMixer() {
+  $("mixerLed").dataset.state = mixer.connected ? "on" : mixer.chosen ? "busy" : "idle";
+  $("mixerText").textContent = mixer.connected
+    ? `Mixer · ${mixer.name || "MIDI"}`
+    : mixer.chosen ? "Mixer · tentando conectar" : "Sem mixer";
+  $("mixerConnect").textContent = mixer.chosen ? linkVerb(mixer) : "Conectar mixer";
+}
+
 function renderLink() {
+  renderMixer();
   $("linkLed").dataset.state = busyActions > 0 ? "busy" : link.connected ? "on" : "off";
   $("linkText").textContent = link.connected
     ? `Conectada · ${link.name || "luz Neewer"}`
-    : link.chosen ? "A conexão caiu" : "Sem conexão com a luz";
-  $("connect").textContent = link.connected ? "Desconectar" : "Conectar";
+    : link.chosen ? "Tentando reconectar" : "Sem conexão com a luz";
+  $("connect").textContent = linkVerb(link);
   const isOn = sent.power === true;
   $("power").setAttribute("aria-pressed", String(isOn));
   $("powerLabel").textContent = isOn ? "Ligada" : sent.power === false ? "Desligada" : "Energia";
@@ -128,6 +182,16 @@ function renderStage() {
   $("readout").dataset.off = String(isOff);
 }
 
+/** Junta várias mudanças do mesmo quadro num desenho só. */
+function renderSoon() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    render();
+  });
+}
+
 function render() {
   renderLink();
   renderControls();
@@ -155,9 +219,15 @@ async function sendCurrent() {
 
 /** Envia o ajuste atual; se chegar outro durante o envio, manda só o mais recente. */
 async function pushLight() {
-  persist();
+  persistSoon();
   if (!link.chosen) {
     setStatus(CHOOSE_HINT);
+    return;
+  }
+  if (!link.connected) {
+    held = true;
+    setStatus(HELD_HINT);
+    linkKeeper.check();
     return;
   }
   if (sending) {
@@ -176,9 +246,12 @@ async function pushLight() {
     setStatus(describe(error));
     // A luz não recebeu o ajuste: os controles voltam ao último estado enviado.
     // Erro de configuração (endereço faltando) não desfaz: corrigido, o ajuste segue.
-    if (error instanceof LightError) {
+    if (error instanceof LightError && link.connected) {
       ui = pickUi(sent);
       persist();
+    } else if (error instanceof LightError) {
+      held = link.chosen; // a conexão caiu: o ajuste espera por ela
+      linkKeeper.check();
     }
   } finally {
     sending = false;
@@ -188,7 +261,7 @@ async function pushLight() {
 
 function change(patch) {
   ui = Object.freeze({ ...ui, ...patch });
-  render();
+  renderSoon();
   pushLight();
 }
 
@@ -211,14 +284,52 @@ async function runAction(control, task) {
   }
 }
 
-async function connect() {
-  await link.choose(); // primeiro passo do toque: o navegador só abre a lista assim
+async function reachLight() {
   await link.connect();
   sent = Object.freeze({ ...sent, power: await link.queryPower() });
+  render();
+  if (!held) return;
+  held = false;
+  await pushLight();
 }
 
-async function togglePower() {
-  const on = sent.power !== true;
+/** Se o aparelho não atender agora, o erro aparece e as tentativas continuam. */
+async function keepTrying(task, keeper) {
+  try {
+    await task();
+  } catch (error) {
+    keeper.check();
+    throw error;
+  }
+}
+
+async function connect() {
+  await link.choose(); // primeiro passo do toque: o navegador só abre a lista assim
+  await keepTrying(reachLight, linkKeeper);
+}
+
+async function connectMixer() {
+  await mixer.choose();
+  await keepTrying(mixer.connect, mixerKeeper);
+}
+
+/** Na abertura, retoma os aparelhos que o navegador lembra, sem abrir a lista. */
+async function resume() {
+  try {
+    const [hasLight, hasMixer] = await Promise.all([link.restore(), mixer.restore()]);
+    render();
+    await Promise.all([
+      hasLight && keepTrying(reachLight, linkKeeper),
+      hasMixer && keepTrying(mixer.connect, mixerKeeper),
+    ]);
+  } catch (error) {
+    setStatus(describe(error));
+  }
+}
+
+const togglePower = () => setPower(sent.power !== true);
+
+async function setPower(on) {
   await link.send([powerPacket(on)]);
   const reported = await link.queryPower();
   sent = Object.freeze({ ...sent, power: reported ?? on });
@@ -231,6 +342,7 @@ function saveMac(input) {
     input.value = mac;
     setStatus("");
     persist();
+    if (link.chosen) pushLight(); // o ajuste que esperava pelo endereço segue agora
   } catch (error) {
     setStatus(describe(error));
   }
@@ -288,8 +400,13 @@ function wire() {
   }
   $("power").addEventListener("click", (event) => runAction(event.currentTarget, togglePower));
   $("connect").addEventListener("click", (event) => {
-    runAction(event.currentTarget, link.connected ? link.close : connect);
+    runAction(event.currentTarget, link.chosen ? link.close : connect);
   });
+  $("mixerConnect").addEventListener("click", (event) => {
+    runAction(event.currentTarget, mixer.chosen ? mixer.close : connectMixer);
+  });
+  document.addEventListener("visibilitychange", () => awake.update());
+  window.addEventListener("pagehide", persist);
   $("variant").addEventListener("change", (event) => {
     settings = Object.freeze({ ...settings, variant: checkVariant(event.currentTarget.value) });
     render();
@@ -311,8 +428,10 @@ function start() {
   render();
   if (!navigator.bluetooth) {
     $("connect").disabled = true;
+    $("mixerConnect").disabled = true;
     setStatus(UNSUPPORTED_HINT);
   }
+  resume();
   registerOffline();
 }
 

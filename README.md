@@ -17,6 +17,15 @@ luz direto por Bluetooth (Web Bluetooth), sem servidor e sem aplicativo.
 No Chrome do Android, o menu **Instalar app** coloca o painel na tela inicial
 e ele passa a abrir mesmo sem internet.
 
+Se o menu só oferecer "Criar atalho", desligue **Site para computador** no mesmo
+menu e tente de novo.
+
+## Mixer MIDI
+
+**Conectar mixer** liga um controlador Bluetooth MIDI no padrão Mackie Control
+(feito com o M-VAVE SMC-Mixer): fader 1 brilho, 2 temperatura, 3 matiz,
+4 saturação, 5 velocidade dos efeitos; Play liga a luz e Stop desliga.
+
 ## Desenvolvimento
 
 ```
